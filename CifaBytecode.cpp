@@ -223,42 +223,48 @@ private:
         return locals_.back().contains(name);
     }
 
-    bool is_string_local(const std::string& name) const
+    template <typename Scope, typename Result>
+    static Result find_scope_value(const std::vector<Scope>& scopes, const std::string& name, Result fallback)
     {
-        for (auto scope = string_locals_.rbegin(); scope != string_locals_.rend(); ++scope)
+        for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
+            if (const auto found = scope->find(name); found != scope->end()) return found->second;
+        return fallback;
+    }
+
+    template <typename Scope>
+    static bool contains_scope_value(const std::vector<Scope>& scopes, const std::string& name)
+    {
+        for (auto scope = scopes.rbegin(); scope != scopes.rend(); ++scope)
             if (scope->contains(name)) return true;
         return false;
     }
 
+    bool is_string_local(const std::string& name) const
+    {
+        return contains_scope_value(string_locals_, name);
+    }
+
     std::string declared_type(const std::string& name) const
     {
-        for (auto scope = declared_types_.rbegin(); scope != declared_types_.rend(); ++scope)
-            if (const auto found = scope->find(name); found != scope->end()) return found->second;
-        return {};
+        return find_scope_value(declared_types_, name, std::string{});
     }
 
     std::string array_element_type(const std::string& name) const
     {
-        for (auto scope = array_element_types_.rbegin(); scope != array_element_types_.rend(); ++scope)
-            if (const auto found = scope->find(name); found != scope->end()) return found->second;
-        return {};
+        return find_scope_value(array_element_types_, name, std::string{});
     }
 
     std::string struct_field_type(const std::string& object, const std::string& field) const
     {
-        for (auto scope = struct_field_types_.rbegin(); scope != struct_field_types_.rend(); ++scope) {
-            if (const auto object_types = scope->find(object); object_types != scope->end()) {
+        for (auto scope = struct_field_types_.rbegin(); scope != struct_field_types_.rend(); ++scope)
+            if (const auto object_types = scope->find(object); object_types != scope->end())
                 if (const auto type = object_types->second.find(field); type != object_types->second.end()) return type->second;
-            }
-        }
         return {};
     }
 
     bool is_uninitialized_local(const std::string& name) const
     {
-        for (auto scope = uninitialized_locals_.rbegin(); scope != uninitialized_locals_.rend(); ++scope)
-            if (scope->contains(name)) return true;
-        return false;
+        return contains_scope_value(uninitialized_locals_, name);
     }
 
     const std::vector<StructField>* struct_definition(const std::string& name) const

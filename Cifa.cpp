@@ -814,6 +814,15 @@ bool Cifa::has_return_value() const
     return !return_states.empty() && return_states.back().has_value;
 }
 
+bool Cifa::consume_loop_control()
+{
+    if (should_stop_execution() || execution_contexts.back().control_flow == ControlFlow::Goto || has_return_value())
+    {
+        return true;
+    }
+    return consume_control_flow(ControlFlow::Break);
+}
+
 void Cifa::set_control_flow(ControlFlow flow, std::string label)
 {
     auto& context = execution_contexts.back();
@@ -1130,20 +1139,26 @@ Object Cifa::eval_scoped(CalUnit& c, ScopeStack& scopes)
                 }
                 return get_or_create_parameter(flat_name, scopes);
             }
-            if (c.str == "*") { return mul(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "/") { return div(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "%") { return mod(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "+") { return add(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "-") { return sub(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == ">") { return more(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "<") { return less(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == ">=") { return more_equal(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "<=") { return less_equal(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "==") { return equal(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "!=") { return not_equal(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "&") { return bit_and(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "^") { return bit_xor(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
-            if (c.str == "|") { return bit_or(eval_scoped(c.v[0], scopes), eval_scoped(c.v[1], scopes)); }
+            const auto eval_binary = [&]()
+                {
+                    const Object left = eval_scoped(c.v[0], scopes);
+                    const Object right = eval_scoped(c.v[1], scopes);
+                    return std::pair<Object, Object>{ left, right };
+                };
+            if (c.str == "*") { const auto [l, r] = eval_binary(); return mul(l, r); }
+            if (c.str == "/") { const auto [l, r] = eval_binary(); return div(l, r); }
+            if (c.str == "%") { const auto [l, r] = eval_binary(); return mod(l, r); }
+            if (c.str == "+") { const auto [l, r] = eval_binary(); return add(l, r); }
+            if (c.str == "-") { const auto [l, r] = eval_binary(); return sub(l, r); }
+            if (c.str == ">") { const auto [l, r] = eval_binary(); return more(l, r); }
+            if (c.str == "<") { const auto [l, r] = eval_binary(); return less(l, r); }
+            if (c.str == ">=") { const auto [l, r] = eval_binary(); return more_equal(l, r); }
+            if (c.str == "<=") { const auto [l, r] = eval_binary(); return less_equal(l, r); }
+            if (c.str == "==") { const auto [l, r] = eval_binary(); return equal(l, r); }
+            if (c.str == "!=") { const auto [l, r] = eval_binary(); return not_equal(l, r); }
+            if (c.str == "&") { const auto [l, r] = eval_binary(); return bit_and(l, r); }
+            if (c.str == "^") { const auto [l, r] = eval_binary(); return bit_xor(l, r); }
+            if (c.str == "|") { const auto [l, r] = eval_binary(); return bit_or(l, r); }
             if (c.str == "&&")
             {
                 auto left = eval_scoped(c.v[0], scopes);
@@ -1333,11 +1348,8 @@ Object Cifa::eval_scoped(CalUnit& c, ScopeStack& scopes)
                     scopes.back()[loop_var].name = loop_var;
                     o = eval_scoped(c.v[1], scopes);
                     scopes.pop_back();
-                    if (should_stop_execution()) { return o; }
-                    if (context.control_flow == ControlFlow::Goto) { return o; }
-                    if (consume_control_flow(ControlFlow::Break)) { break; }
+                    if (consume_loop_control()) { return o; }
                     if (consume_control_flow(ControlFlow::Continue)) { continue; }
-                    if (has_return_value()) { return return_value(); }
                 }
                 return Object(0);
             }
@@ -1350,11 +1362,8 @@ Object Cifa::eval_scoped(CalUnit& c, ScopeStack& scopes)
             )
             {
                 o = eval_scoped(c.v[1], scopes);    //执行 [语句3] 并 取执行结果
-                if (should_stop_execution()) { return o; }
-                if (context.control_flow == ControlFlow::Goto) { return o; }
-                if (consume_control_flow(ControlFlow::Break)) { break; }
+                if (consume_loop_control()) { return o; }
                 if (consume_control_flow(ControlFlow::Continue)) { continue; }
-                if (has_return_value()) { return return_value(); }
             }
             return Object(0);
         }
@@ -1364,11 +1373,8 @@ Object Cifa::eval_scoped(CalUnit& c, ScopeStack& scopes)
             while (!is_exit_requested() && eval_condition(c.v[0], scopes))    //判断 [条件1]
             {
                 o = eval_scoped(c.v[1], scopes);    //执行 [语句1] 并 取执行结果
-                if (should_stop_execution()) { return o; }
-                if (context.control_flow == ControlFlow::Goto) { return o; }
-                if (consume_control_flow(ControlFlow::Break)) { break; }
+                if (consume_loop_control()) { return o; }
                 if (consume_control_flow(ControlFlow::Continue)) { continue; }
-                if (has_return_value()) { return return_value(); }
             }
             return Object(0);
         }
@@ -1378,11 +1384,8 @@ Object Cifa::eval_scoped(CalUnit& c, ScopeStack& scopes)
             do
             {
                 o = eval_scoped(c.v[0], scopes);    //执行 [语句1] 并 取执行结果
-                if (should_stop_execution()) { return o; }
-                if (context.control_flow == ControlFlow::Goto) { return o; }
-                if (consume_control_flow(ControlFlow::Break)) { break; }
+                if (consume_loop_control()) { return o; }
                 consume_control_flow(ControlFlow::Continue);
-                if (has_return_value()) { return return_value(); }
             } while (!is_exit_requested() && eval_condition(c.v[1].v[0], scopes));    //判断 [条件1]
             return Object(0);
         }
@@ -1391,6 +1394,11 @@ Object Cifa::eval_scoped(CalUnit& c, ScopeStack& scopes)
             auto cond = eval_scoped(c.v[0], scopes);
             bool skip = true;
             scopes.emplace_back();
+            const auto finish_switch = [&scopes](Object result)
+                {
+                    scopes.pop_back();
+                    return result;
+                };
             for (auto& c1 : c.v[1].v)
             {
                 if (should_stop_execution()) { break; }
@@ -1414,32 +1422,19 @@ Object Cifa::eval_scoped(CalUnit& c, ScopeStack& scopes)
                 else if (!skip)
                 {
                     auto o = eval_scoped(c1, scopes);
-                    if (should_stop_execution())
+                    if (should_stop_execution() || context.control_flow == ControlFlow::Goto
+                        || context.control_flow == ControlFlow::Continue)
                     {
-                        scopes.pop_back();
-                        return o;
-                    }
-                    if (context.control_flow == ControlFlow::Goto)
-                    {
-                        scopes.pop_back();
-                        return o;
-                    }
-                    if (context.control_flow == ControlFlow::Continue)
-                    {
-                        scopes.pop_back();
-                        return o;
+                        return finish_switch(std::move(o));
                     }
                     if (consume_control_flow(ControlFlow::Break)) { break; }
                     if (has_return_value())
                     {
-                        auto ret = return_value();
-                        scopes.pop_back();
-                        return ret;
+                        return finish_switch(return_value());
                     }
                 }
             }
-            scopes.pop_back();
-            return 0;
+            return finish_switch(Object(0));
         }
         if (c.str == "return")
         {

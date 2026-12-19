@@ -1,4 +1,4 @@
-﻿#include "../Cifa.h"
+#include "../Cifa.h"
 #include "../CifaBytecode.h"
 #include <filesystem>
 #include <cstdio>
