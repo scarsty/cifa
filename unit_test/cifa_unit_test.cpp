@@ -2914,6 +2914,15 @@ bool bytecode_runtime_error_parity_test()
     const std::vector<std::pair<std::string, std::string>> cases = {
         {"return size(42);", "function 'size' requires a string, array, or map"},
         {"return 1 / 0;", "division by zero"},
+        {"int zero=0; return 13 % zero;", "modulo by zero"},
+        {"return 13 % 0;", "modulo by zero"},
+        {"int x=-9223372036854775807-1; int y=-1; int q=x/y; int r=x%y; return q+r;", "division overflow"},
+        {"divmod(x,y){ q=x/y; r=x%y; return q+r; } return divmod(17,0);", "division by zero"},
+        {"missing_result(){} wrap(){return missing_result();} return 7+wrap();", "has no return value"},
+        {"int n; int yes=0; if(yes){ n=3; } return n;", "has not been initialized"},
+        {"return 1 << 64;", "left shift count is out of range"},
+        {"int x=-1; return 9 >> x;", "right shift count is out of range"},
+        {"return 15.25 % 2;", "requires integer operands"},
         {"empty() {} return abs(empty());", "has no return value"},
         {"value = 1; value.clear();", "clear"},
         {"values = {1}; values.keys();", "keys"}
@@ -2947,6 +2956,7 @@ static bool bytecode_values_equal(const Object& left, const Object& right)
 {
     if (left.getSpecialType() != right.getSpecialType()) return false;
     if (!left.hasValue() || !right.hasValue()) return left.hasValue() == right.hasValue();
+    if (left.isInteger() && right.isInteger()) return left.toInt64() == right.toInt64();
     if (left.isNumber() && right.isNumber()) return left.toDouble() == right.toDouble();
     if (left.isType<bool>() && right.isType<bool>()) return left.toBool() == right.toBool();
     if (left.isType<std::string>() && right.isType<std::string>()) return left.toString() == right.toString();
@@ -3020,6 +3030,179 @@ bool bytecode_result_parity_test()
     return true;
 }
 
+bool bytecode_optimized_execution_test()
+{
+    // Check both the first run and reuse of the same compiled program against
+    // the AST, including exact numeric types and integers outside double range.
+    std::vector<std::string> cases = {
+        "int s=47; for(int i=-9;i<18;i++) s+=i; return s*100+i;",
+        "int s=12; for(int i=8;i>=-2;i--) s-=i; return s*100+i;",
+        "int s=6; for(int i=4;i<4;i++) s++; return s+i;",
+        "int s=9223372036854775805; for(int i=0;i<6;i++) s+=3; return s;",
+        "int s=0; for(int i=9007199254740992;i<9007199254740995;i++) s+=i; return s;",
+        "int n=11; int s=0; for(int i=0;i<n;i++){ n--; s+=i; } return s;",
+        "int s=0; for(int i=0;i<14;i++){ if(i==3) continue; if(i==9) break; i++; s+=i; } return s;",
+        "int n=9; for(int i=0;i<n;i++) n--; return n;",
+        "int s=1; for(int i=0;i<6;i++) s+=s; return s;",
+        "int s=0; int n=4; for(int i=0;i<11;i++) if(s<n) s++; return s;",
+        "int s=0; int n=4; for(int i=0;i<11;i++) if(i<n) s+=i; return s;",
+        "int s=0; int n=4; for(int i=0;i<11;i++) if(n<i) s-=7; return s;",
+        "int s=0; int a=2; int b=7; for(int i=0;i<5;i++) if(a>b) s+=i; return s;",
+        "double s=1; for(double i=0;i<14;i++) { s+=0.1; } return s;",
+        "double s=0.5; for(double i=0.25;i<4.1;i++) s++; return s+i;",
+        "int a=0; while(a<6) a++; return a;",
+        "int s=0; for(int i=0;i<30;i++) { s=(s*73+i)%1000003; if(s<500000) s+=19; } return s;",
+        "vector<int> a={7,3,5,11}; int s=12; for(int i=1;i<4;i++) s-=a[i]; return 10*s+i;",
+        "vector<int> a={7,3,5,11}; int s=12; for(int i=3;i>=1;i--) s+=a[i]*a[i]; return 10*s+i;",
+        "f(a,b){s=7; for(i=0;i<4;i++)s+=a[i]*b[i]; return s;} return f({2,4,8,16},{5,6,7,2.5});",
+        "f(a){s=7; for(i=0;i<4;i++)s-=a[i]; return s;} return f({2,4,8,0.25});",
+        "vector<int> a={9223372036854775807,2,3}; vector<int> b={17,4,7}; int s=0; for(int i=0;i<3;i++)s-=a[i]*b[i]; return s;",
+        "vector<int> a={1,1,1,1}; for(int i=0;i<4;i++)i+=a[i]; return i;",
+        "vector<int> a={1,1,1,1}; int n=4; for(int i=0;i<n;i++)n-=a[i]; return 10*n+i;",
+        "vector<int> a={8,5,3}; int s=0; int v=0; for(int i=0;i<3;i++){v=a[i]; s+=v;} return 10*s+v;",
+        "vector<int> a={4,7}; int s=0; for(int i=-1;i<2;i++)s+=a[i]; return s;",
+        "vector<int> a={5,2,8}; double s=0.25; for(int i=2;i>=0;i--)s-=a[i]*a[i]; return s;",
+        "return 0xFE + 0b11 + 012;",
+        "return 7.0f / 2;",
+        "int n; int yes=1; if(yes){ n=3; } return n;",
+        "int x; { int x=4; x++; } x=19; return x;",
+        "string x=\"value\"; int v=0; { int x=4; v=x+3; } return v+size(x);",
+        "int n=4; { double n=7.5; n=n/2.0; } return n/2;",
+        "int n=0; for(int i=0;i<9;i++){int q=2; for(int j=0;j<i;j++) n+=q+j;} return n;",
+        "int n=0; for(int i=0;i<9;i++){int t=i; switch(t){case 1: n+=200; break; case 4: n+=300; break; default:n+=i;}} return n;",
+        "int v=4; v+=0.75; v-=1.9; return v;",
+        "double s=4.0; s/=1.5; return s;",
+        "vector<int> a={}; a.push_back(4.75); return a[0];",
+        "vector<double> a={}; a.push_back(4); return a[0];",
+        "vector<int> a={4.75,2.25}; a.insert(1,8.75); return a[0]*100+a[1]*10+a[2];",
+        "vector<double> a={1,3,7}; return a[1]/2;",
+        "vector<vector<int>> m={{1.9,2.5},{3.5}}; return m[0][0]+m[1][0];",
+        "int x=7; vector<int> a={1.5,x+2.5,3.25}; return a[0]+a[1]+a[2];",
+        "vector<int> a={1,2,0}; vector<int> b={}; b.reserve(3); int n=3; for(int i=0;i<n;i++){n=a[i]; b.push_back(n);} return size(b)*10+n;",
+        "vector<int> a={1,2,0}; vector<int> b={}; b.reserve(3); for(int i=0;i<3;i++){i=a[i]; b.push_back(i);} return size(b)*100+b[1]*10+b[2];",
+        "int x=-9223372036854775807-1; return -x;",
+        "return to_string(1.2345678901234567);",
+        "int n=15; int result=n+n++; return result*100+n;",
+        "sub(a,b){return a-b;} int x=5; int s=sub(x,x++); return s*10+x;",
+        "int i=1; int x=2; if(i==i++) x=8; return x+i;",
+        "f(x,y,z){return x*y+z;} return f(3.5,2,1)+f(3,2.5,1.25);",
+        "f(x,y){return x*12+y;} return f(3.25,7)+f(3,2.25);",
+        "f(x){int n=x*7; return n+3;} return f(2.75);",
+        "f(x,y){int n=x*7+y; return n;} return f(2.75,4.9);",
+        "int x=1; int y=5; int z=6; x=x*y+z; return x;",
+        "int x=1; int y=5; int z=6; x=x*y; z=x+z; return x*100+z;",
+        "f(a,i,n){x=1; if(i<n) x=a[i]; return x;} return f({4,9},1,2)+f({7},8,1);",
+        "f(a,i){return 2+a[i];} return f({1.75,2.5},0)+f({8},0);",
+        "int x=9007199254740995; return x/2;",
+        "int x=-9223372036854775807-1; int y=-1; return x%y;",
+        "int x=17; int y=-5; int q=x/y; int r=x%y; return 10*q+r;",
+        "pair(x,y){ q=x/y; r=x%y; return q*10+r; } return pair(-47,6);",
+        "int x=34; int y=3; x=x/y; int r=x%y; return 10*x+r;",
+        "int x=floor(-9.0/2); int y=floor(7/2.0); return x*10+y;",
+        "int x=7; return (x+0.25)*2.0;",
+        "f(x){ int n=x; return n; } return f(43.9);",
+        "f(x){ return x/3; } return f(45)+f(9.5);",
+        "increment(v){ return v+1; } return increment(3.75);",
+        "sub(a,b){return a-b;} int x=5; int s=sub(x++,x++); return s*10+x;",
+        "f(int x){return x+1;} f(int x,int y){return x+y;} return f(2.8)+f(7,4);",
+        "even(n){ if(n==0) return 1; return odd(n-1); } odd(n){ if(n==0) return 0; return even(n-1); } return even(8);",
+        "int fib(int n){if(n<2) return n; return fib(n-1)+fib(n-2);} return fib(6);",
+        "vector<int> a={3,5,7,9}; vector<int> b={2}; b.reserve(5); for(int i=3;i>=0;i--) b.push_back(a[i]); return b;",
+        "vector<int> a={3,5,7,9}; vector<int> b={}; for(int i=0;i<4;i++) b.push_back(a[i]); return b;",
+        "vector<int> a={1,2}; a.reserve(4); for(int i=0;i<2;i++) a.push_back(a[i]); return a;",
+        "vector<int> a={}; a.reserve(8); int x=7; for(int i=0;i<8;i++){a.push_back(x);x--;} return x+a[5];",
+        "vector<int> a={}; for(int i=0;i<12;i++){a.push_back(i); if(i==4) a.pop_back();} return a;",
+        "vector<int> a={}; a.reserve(16); int n=a.push_back(8); int m=a.pop_back(); return 10*n+m;",
+        "vector<int> a={1,2,3}; a[1]=42; return a;",
+        "mutate(v){v[0]=99; v.push_back(8); return v;} a={4,6}; b=mutate(a); return a[0]*100+size(a)*10+size(b);",
+        "mutate(v){v[\"x\"]=77; return size(v);} m={}; m[\"x\"]=9; int r=mutate(m); return m[\"x\"]+r;",
+        "vector<int> a={1,2,3}; auto b=a; b[0]=10; return a[0]+b[0];",
+        "a={3,4}; b=a; b.pop_back(); return size(a)*10+size(b);",
+        "a={3,4}; b={}; b.push_back(a); a[0]=29; return b[0][0];",
+        "a={}; a[1][1]=77; b=a; b[1][1]=9; return a[1][1];",
+        "a={3,4}; auto b=a; b.push_back(7); return size(a)*10+size(b);",
+        "a={}; a[1000]=91; a[7]=19; a.reserve(1100); a.erase(0); return a[999]+a[6]+size(a);",
+        "a={}; a[999]=6; a.resize(3); a.push_back(4); a.insert(2,8); return size(a)+a[4]+a[2];",
+        "a={4,3,2,1}; int pos=-2; a[pos]=7; return a[0]+a[pos];",
+        "a={}; a[0][1]=17; a[2][3]=9; return a[0][1]+a[2][3];",
+        "string s=\"ab\"; s+=\"cd\"; if(s==\"abcd\") return size(s); return 0;",
+        "string s=\"ab\"; s+=\"cd\"; m={}; m[s]=39; return m[\"abcd\"];",
+        "m={}; m[\"c\"]=1; m[\"a\"]=2; m[\"b\"]=3; m.erase(\"c\"); return m.keys();",
+        "return format(\"{{{1}}} {} {1} {7}\",123,\"xy\");",
+        "return format(\"{0:04d} {1:.2f}\",7,0.5);",
+        "int s=0; for(int i=0;i<20;i++) s+=size(format(\"{}:{}\",\"abc\",i)); return s;",
+    };
+    // Cross the short constant-index boundary before a global and host call.
+    std::string large;
+    for (int n = 0; n < 12; ++n) {
+        large += "vector<int> a" + std::to_string(n) + "={0";
+        for (int i = 1; i <= 25; ++i) large += "," + std::to_string(n * 25 + i);
+        large += "};";
+    }
+    cases.push_back(large + "other=7; a11[24]=20; return format(\"{}\",a11[25]+a11[24]+other);");
+    std::string long_body = "int term(int n){return n%7;} int s=0;";
+    for (int i = 0; i < 320; ++i)
+        long_body += "{ int t=term(" + std::to_string(100000 + i) + "); s+=t; }";
+    cases.push_back(long_body + "out=s; return to_string(out);");
+    bool ok = true;
+    for (const auto& script : cases) {
+        Cifa direct;
+        CifaBytecode vm;
+        direct.set_output_error(false);
+        vm.set_output_error(false);
+        const auto expected = direct.run_script(script);
+        const bool compiled = vm.compile_script(script);
+        for (int run = 0; run < 2; ++run) {
+            const auto result = vm.run();
+            if (!compiled || direct.has_error() || direct.has_runtime_error() || vm.has_runtime_error()
+                || result.getType() != expected.getType() || !bytecode_values_equal(expected, result)) {
+                std::println(stderr, "Optimized execution mismatch (run {}) {}\nAST {} {}{}\nVM {} {}{}{}",
+                    run + 1, script, bytecode_value_summary(expected), direct.get_errors_str(), direct.get_runtime_error(),
+                    bytecode_value_summary(result), vm.get_errors_str(), vm.get_translation_error(), vm.get_runtime_error());
+                ok = false;
+                break;
+            }
+        }
+    }
+    // Exercise stack relocation separately from the recursive AST evaluator,
+    // whose native stack usage depends strongly on debug instrumentation.
+    CifaBytecode deep;
+    if (!deep.compile_script("even(n){ if(n==0) return 1; return odd(n-1); }"
+        "odd(n){ if(n==0) return 0; return even(n-1); } return even(4096)+odd(4095);")) return false;
+    for (int i = 0; i < 2; ++i) {
+        const auto value = deep.run();
+        if (deep.has_runtime_error() || !value.isInteger() || value.toInt64() != 2) return false;
+    }
+    return ok;
+}
+
+bool bytecode_rebinding_test()
+{
+    CifaBytecode vm;
+    if (!vm.register_parameter("limit", 3) || !vm.compile_script(
+        "int sum=0; for(int i=0;i<limit;i++) sum+=i; return sum;")) return false;
+    if (vm.run().toInt64() != 3) return false;
+    if (!vm.register_parameter("limit", 9) || vm.run().toInt64() != 36) return false;
+
+    if (!vm.compile_script("int n=floor(13/2.0); return format(\"{}\",n);")
+        || vm.run().toString() != "6") return false;
+    if (!vm.register_function("floor", [](ObjectVector& args) { return Object(args[0].toDouble() + 20.0); })
+        || vm.run().toString() != "26") return false;
+    if (!vm.register_function("format", [](ObjectVector& args) { return Object(args[1].toInt64() + 10); })
+        || vm.run().toInt64() != 36) return false;
+    if (!vm.compile_script("return size(\"abc\")+format(\"{}\",9);") || vm.run().toInt64() != 22) return false;
+    if (!vm.register_function("size", [](ObjectVector&) { return Object(43); }) || vm.run().toInt64() != 62) return false;
+    if (!vm.compile_script("return type(3)+to_string(7);") || vm.run().toString() != "int7") return false;
+    if (!vm.register_function("type", [](ObjectVector&) { return Object(std::string("new")); })
+        || !vm.register_function("to_string", [](ObjectVector&) { return Object(std::string("!")); })
+        || vm.run().toString() != "new!") return false;
+    if (!vm.compile_script("if(limit<10) exit(); return limit;")) return false;
+    vm.run();
+    if (!vm.is_exit_requested() || !vm.register_parameter("limit", 14)
+        || vm.run().toInt64() != 14 || vm.is_exit_requested()) return false;
+    return !vm.has_runtime_error();
+}
+
 bool bytecode_state_parity_test()
 {
     Cifa ast;
@@ -3041,7 +3224,7 @@ bool bytecode_state_parity_test()
 
 bool bytecode_host_boundary_parity_test()
 {
-    const auto run = [](Cifa& interpreter)
+    const auto run = [](auto& interpreter)
     {
         interpreter.set_output_error(false);
         interpreter.register_parameter("seed", 4.0);
@@ -3067,7 +3250,7 @@ bool bytecode_host_boundary_parity_test()
         return false;
     }
 
-    const auto run_exit = [](Cifa& interpreter)
+    const auto run_exit = [](auto& interpreter)
     {
         interpreter.set_output_error(false);
         interpreter.run_script("value = 1; exit(); value = 2;");
@@ -3141,6 +3324,8 @@ int main(int argc, char** argv)
     run_direct_test("custom_operator_dispatch_test", +[]() { CifaTests direct; return direct.custom_operator_dispatch_test(); });
     run_direct_test("bytecode_runtime_error_parity_test", bytecode_runtime_error_parity_test);
     run_direct_test("bytecode_result_parity_test", bytecode_result_parity_test);
+    run_direct_test("bytecode_optimized_execution_test", bytecode_optimized_execution_test);
+    run_direct_test("bytecode_rebinding_test", bytecode_rebinding_test);
     run_direct_test("bytecode_state_parity_test", bytecode_state_parity_test);
     run_direct_test("bytecode_host_boundary_parity_test", bytecode_host_boundary_parity_test);
     RUN_CIFA(exit_function_test);

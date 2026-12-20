@@ -467,6 +467,15 @@ protected:
 
 private:
 
+    friend class BytecodeVm;
+    // The VM may specialize these exact built-in lambdas. register_function()
+    // can replace them, including after bytecode has been compiled.
+    const std::type_info* builtin_floor_ = nullptr;
+    const std::type_info* builtin_format_ = nullptr;
+    const std::type_info* builtin_size_ = nullptr;
+    const std::type_info* builtin_type_ = nullptr;
+    const std::type_info* builtin_to_string_ = nullptr;
+
     struct ErrorMessage
     {
         std::string filename;
@@ -689,9 +698,9 @@ private:
 protected:
     bool compile_script_internal(std::string script);
     bool compile_file_internal(const std::string& filename);
+    static bool parse_number_literal(const std::string& text, Object& value);
 
 private:
-    static bool parse_number_literal(const std::string& text, Object& value);
     Object run_compilation_result();
     FunctionOverloads* find_script_function(const std::string& name);
     const std::vector<StructField>* find_struct_definition(const std::string& name) const;

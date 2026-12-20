@@ -10,7 +10,7 @@
 
 项目名就是“词法”。实际上本垃圾一开始理解错了，以为词法分析要生成语法树，就这样吧。
 
-执行模式为直接对语法树求值，并处理分支和循环。
+默认的 `Cifa` 直接对语法树求值。需要重复运行同一脚本时，可以使用 `CifaBytecode`，先编译一次，再由寄存器虚拟机执行。
 
 千万不要用它完成过于复杂的任务，正如描述所说，这只是一个非常简单的语法解析器和执行器。如果你想做更复杂的事，请选用Python或者Lua。如果你喜欢C风格的语法，请选用AngelScript或者ChaiScript，但是这两个库都不小，而且在很多Linux发行版上没有预编译包可用。
 
@@ -20,7 +20,7 @@ ps：目前经实测，Cifa已经能在一定程度上替换Lua。
 
 Cifa曾经单独开发，后来为方便改成了mlcc的一部分，目前因为AI的发展，可以迅速为其添加功能，逐渐可以实用化，因此再次转为独立的项目。
 
-独立编译字节码后端的用法及当前接口见 [cifabytecode.md](cifabytecode.md)。优化实验和历史实测记录见 [history/optimization/vm-optimization.md](history/optimization/vm-optimization.md)。
+字节码后端的用法和接口见 [cifabytecode.md](cifabytecode.md)。与 Lua 的性能对照见 [vm-optimization.md](vm-optimization.md)，早期实验保留在[历史记录](history/optimization/vm-optimization.md)中。
 
 ## 使用方法
 
