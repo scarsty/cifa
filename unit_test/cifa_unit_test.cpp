@@ -3178,6 +3178,16 @@ bool bytecode_optimized_execution_test()
 
 bool bytecode_rebinding_test()
 {
+    CifaBytecode before_compile;
+    if (!before_compile.register_function("floor", [](ObjectVector&)
+            {
+                return Object(42);
+            })
+        || before_compile.run_script("return floor(13/2.0);").toInt64() != 42 || before_compile.has_runtime_error())
+    {
+        return false;
+    }
+
     CifaBytecode vm;
     if (!vm.register_parameter("limit", 3) || !vm.compile_script(
         "int sum=0; for(int i=0;i<limit;i++) sum+=i; return sum;")) return false;

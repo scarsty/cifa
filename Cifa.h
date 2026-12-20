@@ -466,15 +466,7 @@ protected:
     std::unordered_map<std::string, std::vector<StructField>> compilation_struct_defs;
 
 private:
-
     friend class BytecodeVm;
-    // The VM may specialize these exact built-in lambdas. register_function()
-    // can replace them, including after bytecode has been compiled.
-    const std::type_info* builtin_floor_ = nullptr;
-    const std::type_info* builtin_format_ = nullptr;
-    const std::type_info* builtin_size_ = nullptr;
-    const std::type_info* builtin_type_ = nullptr;
-    const std::type_info* builtin_to_string_ = nullptr;
 
     struct ErrorMessage
     {

@@ -635,11 +635,6 @@ Cifa::Cifa()
     REGISTER_MATH2(fmin);
 #undef REGISTER_MATH2
 #undef REGISTER_MATH1
-    builtin_floor_ = &functions.at("floor").target_type();
-    builtin_format_ = &functions.at("format").target_type();
-    builtin_size_ = &functions.at("size").target_type();
-    builtin_type_ = &functions.at("type").target_type();
-    builtin_to_string_ = &functions.at("to_string").target_type();
 }
 
 const std::unordered_set<std::string>& Cifa::keyword_tokens()

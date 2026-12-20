@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 namespace cifa {
@@ -16,7 +17,7 @@ struct Program;
 // executes the linked program directly, without a JIT or Lua dependency.
 class CifaBytecode : public Cifa {
 public:
-    CifaBytecode() = default;
+    CifaBytecode();
     ~CifaBytecode() = default;
 
     CifaBytecode(const CifaBytecode&) = delete;
@@ -37,12 +38,18 @@ public:
     const std::vector<std::uint8_t>& emitted_chunk() const { return chunk_; }
 
 private:
+    friend class BytecodeVm;
     class FunctionCompiler;
 
     bool emit_chunk();
     Object execute_chunk();
     std::shared_ptr<Proto> compile_program(std::vector<std::uint8_t>& chunk, std::string& error) const;
 
+    const std::type_info& builtin_floor_;
+    const std::type_info& builtin_format_;
+    const std::type_info& builtin_size_;
+    const std::type_info& builtin_type_;
+    const std::type_info& builtin_to_string_;
     std::string translation_error_;
     std::string runtime_error_;
     std::vector<std::uint8_t> chunk_;

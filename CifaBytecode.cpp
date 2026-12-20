@@ -1616,7 +1616,7 @@ struct Table {
 using CFunction = int (*)(class BytecodeVm&, StkId);
 struct Closure {
     CFunction f;
-    Cifa* owner = nullptr;
+    CifaBytecode* owner = nullptr;
     const Cifa::func_type* function = nullptr;
     const std::string* name = nullptr;
 };
@@ -1634,7 +1634,7 @@ public:
 #endif
         delete[] stack_;
     }
-    TValue run(RuntimeProto& proto, Cifa& owner)
+    TValue run(RuntimeProto& proto, CifaBytecode& owner)
     {
         if (owner.execution_contexts.empty()) owner.clear_runtime_error();
         error_.clear();
@@ -1761,7 +1761,7 @@ private:
     }
     // The compiler knows every global key, even when its value is dynamic.
     // Resolve names once and refresh only these bindings on each public run.
-    void bind_globals(Cifa& owner)
+    void bind_globals(CifaBytecode& owner)
     {
         table_library_ = nullptr;
         builtin_floor_ = nullptr;
@@ -1769,8 +1769,14 @@ private:
         for (auto& [name, slot] : globals_) {
             if (auto f = owner.registered_functions().find(name); f != owner.registered_functions().end()) {
                 slot = make_cclosure(&BytecodeVm::invoke_host, &owner, &f->second, &name);
-                if (f->second.target_type() == *owner.builtin_floor_) builtin_floor_ = slot.value_.closure;
-                if (f->second.target_type() == *owner.builtin_size_) builtin_size_ = slot.value_.closure;
+                if (f->second.target_type() == owner.builtin_floor_)
+                {
+                    builtin_floor_ = slot.value_.closure;
+                }
+                if (f->second.target_type() == owner.builtin_size_)
+                {
+                    builtin_size_ = slot.value_.closure;
+                }
             }
             else if (auto g = owner.registered_globals().find(name); g != owner.registered_globals().end())
                 slot = value_from_object(g->second);
@@ -1786,12 +1792,16 @@ private:
             owner.update_registered_global(name, object_from_value(slot));
         }
     }
-    void import_globals(const Cifa& owner)
+    void import_globals(const CifaBytecode& owner)
     {
-        if (builtin_floor_ && owner.registered_functions().at("floor").target_type() != *owner.builtin_floor_)
+        if (builtin_floor_ && owner.registered_functions().at("floor").target_type() != owner.builtin_floor_)
+        {
             builtin_floor_ = nullptr;
-        if (builtin_size_ && owner.registered_functions().at("size").target_type() != *owner.builtin_size_)
+        }
+        if (builtin_size_ && owner.registered_functions().at("size").target_type() != owner.builtin_size_)
+        {
             builtin_size_ = nullptr;
+        }
         for (auto& [name, slot] : globals_) {
             if (const auto it = owner.registered_globals().find(name); it != owner.registered_globals().end())
                 slot = value_from_object(it->second);
@@ -1823,7 +1833,7 @@ private:
         }
         return result;
     }
-    TValue make_cclosure(CFunction f, Cifa* owner = nullptr,
+    TValue make_cclosure(CFunction f, CifaBytecode* owner = nullptr,
         const Cifa::func_type* function = nullptr, const std::string* name = nullptr)
     {
         auto* memory = scratch_.allocate(sizeof(Closure), alignof(Closure));
@@ -2154,13 +2164,20 @@ private:
         }
         const std::ptrdiff_t count = vm.host_top_ - func - 1;
         const auto& type = handle->function->target_type();
-        if (count == 1 && type == *handle->owner->builtin_type_) return builtin_type(vm, func);
-        if (count == 1 && type == *handle->owner->builtin_to_string_ && !ttisnovalue(func[1].val)
-            && !ttisnil(func[1].val) && !ttistable(func[1].val)) {
+        if (count == 1 && type == handle->owner->builtin_type_)
+        {
+            return builtin_type(vm, func);
+        }
+        if (count == 1 && type == handle->owner->builtin_to_string_ && !ttisnovalue(func[1].val)
+            && !ttisnil(func[1].val) && !ttistable(func[1].val))
+        {
             func->val = vm.string_value(vm.tostring(func[1].val));
             return 1;
         }
-        if (type == *handle->owner->builtin_format_ && vm.simple_format(func, count)) return 1;
+        if (type == handle->owner->builtin_format_ && vm.simple_format(func, count))
+        {
+            return 1;
+        }
         ObjectVector arguments;
         arguments.reserve(static_cast<std::size_t>(std::max<std::ptrdiff_t>(count, 0)));
         for (std::ptrdiff_t index = 0; index < count; ++index) {
@@ -2190,8 +2207,9 @@ private:
         }
         vm.sync_globals(*handle->owner);
         Object result = (*handle->function)(arguments);
-        if (handle->owner->has_runtime_error()) {
-            vm.set_error(handle->owner->get_runtime_error());
+        if (handle->owner->Cifa::has_runtime_error())
+        {
+            vm.set_error(handle->owner->Cifa::get_runtime_error());
             vm.append_script_call_stack();
             return 0;
         }
@@ -2865,6 +2883,14 @@ struct Program {
 
     void initialize(Proto& source) { freeze(source, root); }
 };
+
+CifaBytecode::CifaBytecode() : builtin_floor_(registered_functions().at("floor").target_type()),
+                               builtin_format_(registered_functions().at("format").target_type()),
+                               builtin_size_(registered_functions().at("size").target_type()),
+                               builtin_type_(registered_functions().at("type").target_type()),
+                               builtin_to_string_(registered_functions().at("to_string").target_type())
+{
+}
 
 bool CifaBytecode::compile_script(std::string script)
 {
