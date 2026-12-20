@@ -12,8 +12,8 @@ namespace cifa {
 struct Proto;
 struct Program;
 
-// Compiles Cifa's checked AST directly to a Lua 5.4 binary chunk and executes
-// it using Lua's register VM.
+// Compiles Cifa's checked AST to private register bytecode. The interpreter
+// executes the linked program directly, without a JIT or Lua dependency.
 class CifaBytecode : public Cifa {
 public:
     CifaBytecode() = default;
@@ -33,6 +33,7 @@ public:
     std::string get_runtime_error() const { return runtime_error_; }
     bool has_runtime_error() const { return !runtime_error_.empty(); }
     bool is_exit_requested() const { return Cifa::is_exit_requested(); }
+    // Diagnostic snapshot of the compiler output, before runtime linking.
     const std::vector<std::uint8_t>& emitted_chunk() const { return chunk_; }
 
 private:
@@ -40,7 +41,7 @@ private:
 
     bool emit_chunk();
     Object execute_chunk();
-    std::shared_ptr<Proto> compile_lua_program(std::vector<std::uint8_t>& chunk, std::string& error) const;
+    std::shared_ptr<Proto> compile_program(std::vector<std::uint8_t>& chunk, std::string& error) const;
 
     std::string translation_error_;
     std::string runtime_error_;

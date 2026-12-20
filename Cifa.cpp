@@ -635,6 +635,11 @@ Cifa::Cifa()
     REGISTER_MATH2(fmin);
 #undef REGISTER_MATH2
 #undef REGISTER_MATH1
+    builtin_floor_ = &functions.at("floor").target_type();
+    builtin_format_ = &functions.at("format").target_type();
+    builtin_size_ = &functions.at("size").target_type();
+    builtin_type_ = &functions.at("type").target_type();
+    builtin_to_string_ = &functions.at("to_string").target_type();
 }
 
 const std::unordered_set<std::string>& Cifa::keyword_tokens()
@@ -868,6 +873,9 @@ Object Cifa::eval_builtin_method(const CalUnit& method, Object& obj, std::vector
                 {
                     value = convert_object_type(value, obj.element_type_name, &a);
                     if (has_runtime_error()) { return Object(); }
+                    // Indexed reads use the type binding to distinguish an
+                    // initialized element from a slot created by resizing.
+                    if (!apply_declared_type(value, obj.element_type_name, &a, false)) { return Object(); }
                 }
                 arr.push_back(std::move(value));
             }
@@ -910,6 +918,7 @@ Object Cifa::eval_builtin_method(const CalUnit& method, Object& obj, std::vector
                 {
                     value = convert_object_type(value, obj.element_type_name, &args[1]);
                     if (has_runtime_error()) { return Object(); }
+                    if (!apply_declared_type(value, obj.element_type_name, &args[1], false)) { return Object(); }
                 }
                 arr.insert(arr.begin() + idx, std::move(value));
             }

@@ -9,6 +9,13 @@
       "binaryDir": "${sourceDir}/build/cmake"
     },
     {
+      "name": "windows-benchmark",
+      "displayName": "MSVC x64 tests and stock Lua comparison",
+      "inherits": "windows",
+      "binaryDir": "${sourceDir}/build/benchmark",
+      "cacheVariables": { "CIFA_BUILD_BENCHMARKS": "ON" }
+    },
+    {
       "name": "clang-high-inline",
       "displayName": "Clang high-inline x64 tests",
       "generator": "Ninja",
@@ -24,11 +31,13 @@
   ],
   "buildPresets": [
     {"name": "release", "configurePreset": "windows", "configuration": "Release"},
+    {"name": "benchmark", "configurePreset": "windows-benchmark", "configuration": "Release"},
     {"name": "debug", "configurePreset": "windows", "configuration": "Debug"},
     {"name": "clang-high-inline-release", "configurePreset": "clang-high-inline"}
   ],
   "testPresets": [
     {"name": "release", "configurePreset": "windows", "configuration": "Release", "output": {"outputOnFailure": true}},
+    {"name": "benchmark", "configurePreset": "windows-benchmark", "configuration": "Release", "output": {"outputOnFailure": true}},
     {"name": "debug", "configurePreset": "windows", "configuration": "Debug", "output": {"outputOnFailure": true}}
   ]
 }
